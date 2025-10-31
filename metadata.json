@@ -1,0 +1,5 @@
+{
+  "name": "UniAnalytics Dashboard",
+  "description": "A web application to visualize and analyze production data from a Google Sheet, providing insights into weekly balances, critical items, and detailed breakdowns by construction and sector.",
+  "requestFramePermissions": []
+}

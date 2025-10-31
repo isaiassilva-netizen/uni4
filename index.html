@@ -1,0 +1,824 @@
+
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>UniAnalytics Dashboard</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    /* Custom styles for scrollbar and other elements */
+    .table-container::-webkit-scrollbar {
+        width: 8px;
+        height: 8px;
+    }
+    .table-container::-webkit-scrollbar-track {
+        background: #f1f1f1;
+    }
+    .table-container::-webkit-scrollbar-thumb {
+        background: #888;
+        border-radius: 4px;
+    }
+    .table-container::-webkit-scrollbar-thumb:hover {
+        background: #555;
+    }
+    /* Initially hide elements that should appear with JS */
+    #filter-container, #data-table-container, #error-message, #details-modal {
+      display: none;
+    }
+    /* Ensure footer is visible */
+    footer {
+        z-index: 100;
+    }
+    /* Modal styles */
+    #details-modal.visible {
+        display: flex;
+    }
+  </style>
+</head>
+<body class="bg-slate-50">
+
+  <div id="app-container" class="p-2 sm:p-5 pb-16 min-h-screen box-border">
+      <button
+          id="toggle-filters-btn"
+          onclick="app.toggleFiltersVisibility()"
+          class="fixed left-5 top-5 transform -translate-y-1/2 bg-amber-500 text-white border-none py-2 px-4 rounded-md cursor-pointer font-medium text-sm flex items-center gap-2 shadow-md hover:opacity-90 transition-opacity z-50"
+      >
+          Filtros
+      </button>
+      <div class="container max-w-full mx-auto bg-white rounded-lg shadow-md overflow-hidden">
+          <div class="p-5 overflow-x-auto relative">
+              
+              <!-- Loading Spinner -->
+              <div id="loading-spinner" class="text-center p-10 text-gray-500">
+                  <div class="w-10 h-10 border-4 border-gray-200 border-t-blue-500 rounded-full animate-spin mx-auto mb-4"></div>
+                  <p>Carregando dados da planilha...</p>
+              </div>
+
+              <!-- Error Message -->
+              <div id="error-message" class="text-center p-10 m-5 text-red-700 bg-red-100 rounded-lg border border-red-300">
+                  <div class="text-3xl mb-2">⚠️</div>
+                  <h3 class="font-bold text-lg mb-2">Erro ao carregar dados</h3>
+                  <p id="error-text" class="mb-4"></p>
+                  <button
+                      onclick="app.refetch()"
+                      class="bg-blue-500 text-white border-none py-2 px-5 rounded-md cursor-pointer font-medium hover:opacity-90 transition-opacity"
+                  >
+                      Atualizar Dados
+                  </button>
+              </div>
+
+              <!-- Filter Container -->
+              <div id="filter-container">
+                  <!-- Filter Bar -->
+                  <div class="bg-slate-50 border border-slate-200 rounded-md p-4 mb-4">
+                      <h3 class="m-0 mb-2 text-gray-700 font-semibold text-base">Filtros</h3>
+                      <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4 mb-4">
+                          <!-- Filter Selects will be injected here -->
+                          <div id="filter-selects"></div>
+                      </div>
+                      <div class="flex flex-wrap justify-between items-center pt-2 border-t border-slate-200 gap-2">
+                          <div class="flex gap-2">
+                              <button onclick="app.handleGeralMode()" class="bg-blue-500 text-white border-none py-1.5 px-3 rounded-md cursor-pointer text-xs font-medium hover:opacity-90 transition-opacity">Geral</button>
+                              <button onclick="app.handleCriticosMode()" class="bg-amber-500 text-white border-none py-1.5 px-3 rounded-md cursor-pointer text-xs font-medium hover:opacity-90 transition-opacity">Críticos</button>
+                              <button onclick="app.clearFilters()" class="bg-red-500 text-white border-none py-1.5 px-3 rounded-md cursor-pointer text-xs font-medium hover:opacity-90 transition-opacity">Limpar Filtros</button>
+                          </div>
+                          <span id="filter-counts" class="text-xs text-gray-500 font-medium"></span>
+                      </div>
+                  </div>
+                  <!-- Sector Flags -->
+                  <div class="bg-slate-50 border border-slate-200 rounded-md p-4 mb-4">
+                      <h3 class="m-0 mb-2 text-gray-700 font-semibold text-base">Flags de Produção por Setor</h3>
+                      <div id="sector-flags-container" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-2">
+                          <!-- Sector flags will be injected here -->
+                      </div>
+                  </div>
+              </div>
+
+              <!-- Data Table -->
+              <div id="data-table-container" class="h-[calc(100vh-250px)] sm:h-[1240px] max-h-[1240px] overflow-auto border border-gray-200 rounded-lg shadow-sm">
+                  <table id="data-table" class="w-full border-collapse bg-white relative">
+                      <thead id="data-table-head" class="sticky top-0 z-10 bg-gray-600 shadow-md"></thead>
+                      <tbody id="data-table-body" class="divide-y divide-gray-200"></tbody>
+                  </table>
+              </div>
+
+          </div>
+      </div>
+      <footer class="fixed bottom-0 left-0 w-full bg-gray-200 text-gray-700 text-center p-2 text-sm font-medium z-50">
+          Isaias da Silva Rocha - Especialista em Ferramenta de PPCP
+      </footer>
+      
+      <!-- Details Modal -->
+      <div id="details-modal" class="fixed inset-0 z-[100] bg-black/40 backdrop-blur-sm items-center justify-center p-4">
+          <div class="bg-white rounded-lg w-full max-w-6xl max-h-[90vh] flex flex-col shadow-lg">
+              <div class="bg-blue-500 text-white p-4 flex justify-between items-center rounded-t-lg">
+                  <h2 id="modal-title" class="text-lg font-semibold"></h2>
+                  <button onclick="app.closeModal()" class="text-2xl font-bold leading-none hover:opacity-80 transition-opacity">&times;</button>
+              </div>
+              <div id="modal-content" class="p-5 flex-grow overflow-y-auto"></div>
+          </div>
+      </div>
+  </div>
+
+<script type="module">
+const app = {
+    // STATE
+    processedData: null,
+    isLoading: true,
+    error: null,
+    filters: {
+        marca: '',
+        construcao: '',
+        lote: '',
+        setor: '',
+    },
+    sectorFlags: {},
+    isCriticosMode: true,
+    isFiltersVisible: false,
+    modalData: null,
+
+    // CONSTANTS
+    SHEET_URL: 'https://docs.google.com/spreadsheets/d/e/2PACX-1vTFRYDG63jEf9CCv2tArZjijtkTROTubm_xn502MzHbd_AV5eg4qrheZIqwOSqeuiHrV9oU9LKvSy_8/pub?gid=497527020&single=true&output=csv',
+    CRITICAL_WEEKS: ['39', '40', '41', '42', '43', '44'],
+
+    // DOM Elements
+    elements: {
+        loadingSpinner: document.getElementById('loading-spinner'),
+        errorMessage: document.getElementById('error-message'),
+        errorText: document.getElementById('error-text'),
+        filterContainer: document.getElementById('filter-container'),
+        filterSelects: document.getElementById('filter-selects'),
+        filterCounts: document.getElementById('filter-counts'),
+        sectorFlagsContainer: document.getElementById('sector-flags-container'),
+        dataTableContainer: document.getElementById('data-table-container'),
+        dataTableHead: document.getElementById('data-table-head'),
+        dataTableBody: document.getElementById('data-table-body'),
+        toggleFiltersBtn: document.getElementById('toggle-filters-btn'),
+        detailsModal: document.getElementById('details-modal'),
+        modalTitle: document.getElementById('modal-title'),
+        modalContent: document.getElementById('modal-content'),
+    },
+
+    // INITIALIZATION
+    init() {
+        this.fetchData();
+    },
+
+    // DATA FETCHING & PROCESSING
+    async fetchData() {
+        this.isLoading = true;
+        this.error = null;
+        this.render();
+
+        try {
+            const response = await fetch(this.SHEET_URL, {
+                cache: 'no-cache',
+                headers: { 'Cache-Control': 'no-cache' }
+            });
+            if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
+            const csvText = await response.text();
+            if (!csvText) throw new Error("CSV data is empty.");
+            
+            this.processedData = this.processSheetData(csvText);
+            this.isCriticosMode = true; // Default to criticos mode on new data
+            this.clearFilters(); // This also triggers a render
+        } catch (err) {
+            this.error = `Failed to load or process data: ${err.message}`;
+        } finally {
+            this.isLoading = false;
+            this.render();
+        }
+    },
+
+    refetch() {
+        this.fetchData();
+    },
+
+    parseCSVLine(line) {
+        const result = [];
+        let current = '';
+        let inQuotes = false;
+        for (let i = 0; i < line.length; i++) {
+            const char = line[i];
+            if (char === '"') {
+                inQuotes = !inQuotes;
+            } else if (char === ',' && !inQuotes) {
+                result.push(current.trim());
+                current = '';
+            } else {
+                current += char;
+            }
+        }
+        result.push(current.trim());
+        return result.length > 0 ? result : [];
+    },
+
+    processSheetData(csvText) {
+        const lines = csvText.trim().split('\n');
+        if (lines.length < 2) throw new Error('CSV is empty or has only headers');
+
+        const headers = this.parseCSVLine(lines[0]);
+        const getIndex = (keys) => {
+            for (const key of keys) {
+                const index = headers.findIndex(h => h.toLowerCase().includes(key));
+                if (index !== -1) return index;
+            }
+            return -1;
+        };
+        
+        const indices = {
+            marca: getIndex(['marca']),
+            construcao: getIndex(['construção', 'construcao']),
+            setor: getIndex(['setor']),
+            fabrica: getIndex(['fabrica', 'fábrica']),
+            semana: getIndex(['semana']),
+            saldo: getIndex(['saldo']),
+            producao: getIndex(['produção', 'producao']),
+            disponivel: getIndex(['disponível', 'disponivel']),
+            dpre: getIndex(['d.pre', 'dpre']),
+            dexp: getIndex(['d.exp', 'dexp']),
+            cliente: getIndex(['cliente']),
+            lote: getIndex(['lote']),
+            tamanho: getIndex(['tamanho']),
+        };
+
+        if (indices.construcao === -1 || indices.semana === -1 || indices.saldo === -1) {
+            throw new Error('Essential columns (Construção, Semana, Saldo) not found');
+        }
+
+        const groupedData = new Map();
+        const detailedData = [];
+        const allWeeks = new Set();
+        const filterValues = {
+            marca: new Set(),
+            construcao: new Set(),
+            lote: new Set(),
+            setor: new Set(['DISPONÍVEL']),
+        };
+        
+        for (let i = 1; i < lines.length; i++) {
+            const cells = this.parseCSVLine(lines[i]);
+            if (cells.length < headers.length) continue;
+
+            const row = {
+                marca: cells[indices.marca] || '',
+                construcao: cells[indices.construcao] || '',
+                setor: cells[indices.setor] || '',
+                fabrica: cells[indices.fabrica] || '',
+                semana: cells[indices.semana] || '',
+                saldo: parseFloat(cells[indices.saldo] || '0') || 0,
+                producao: parseFloat(cells[indices.producao] || '0') || 0,
+                disponivel: parseFloat(cells[indices.disponivel] || '0') || 0,
+                dpre: parseFloat(cells[indices.dpre] || '0') || 0,
+                dexp: parseFloat(cells[indices.dexp] || '0') || 0,
+                cliente: cells[indices.cliente] || '',
+                lote: cells[indices.lote] || '',
+                tamanho: cells[indices.tamanho] || '',
+            };
+
+            if (!row.construcao || !row.semana || isNaN(parseInt(row.semana))) continue;
+
+            detailedData.push(row);
+            allWeeks.add(row.semana);
+            if (row.marca) filterValues.marca.add(row.marca);
+            if (row.construcao) filterValues.construcao.add(row.construcao);
+            if (row.lote) filterValues.lote.add(row.lote);
+            if (row.setor) filterValues.setor.add(row.setor);
+
+            if (!groupedData.has(row.construcao)) {
+                groupedData.set(row.construcao, {
+                    marca: row.marca,
+                    fabrica: row.fabrica,
+                    weeks: new Map(),
+                    setores: new Set(['DISPONÍVEL']),
+                });
+            }
+            
+            const group = groupedData.get(row.construcao);
+            if (row.setor) group.setores.add(row.setor);
+            
+            if (!group.weeks.has(row.semana)) group.weeks.set(row.semana, new Map());
+            const weekMap = group.weeks.get(row.semana);
+
+            if (row.setor) {
+                const currentSetorData = weekMap.get(row.setor) || { saldo: 0, producao: 0, dpre: 0, dexp: 0 };
+                weekMap.set(row.setor, {
+                    saldo: currentSetorData.saldo + row.saldo,
+                    producao: currentSetorData.producao + row.producao,
+                    dpre: currentSetorData.dpre + row.dpre,
+                    dexp: currentSetorData.dexp + row.dexp,
+                });
+            }
+            
+            if (row.disponivel > 0) {
+                const currentDispData = weekMap.get('DISPONÍVEL') || { saldo: 0, producao: 0, dpre: 0, dexp: 0 };
+                 weekMap.set('DISPONÍVEL', {
+                    saldo: currentDispData.saldo + row.saldo,
+                    producao: currentDispData.producao + row.disponivel,
+                    dpre: currentDispData.dpre + 0,
+                    dexp: currentDispData.dexp + 0,
+                });
+            }
+        }
+
+        const allTableData = Array.from(groupedData.entries()).map(([construcao, group]) => ({
+            construcao,
+            marca: group.marca,
+            setores: group.setores,
+        }));
+
+        const sortedWeeks = Array.from(allWeeks).filter(w => !isNaN(parseInt(w))).sort((a, b) => parseInt(a) - parseInt(b));
+        
+        const now = new Date();
+        const start = new Date(now.getFullYear(), 0, 1);
+        const dayOfYear = Math.floor((now.getTime() - start.getTime()) / 86400000) + 1;
+        const currentWeek = Math.ceil((dayOfYear + start.getDay()) / 7).toString();
+
+        return { groupedData, detailedData, allTableData, sortedWeeks, filterValues, currentWeek };
+    },
+    
+    // EVENT HANDLERS
+    toggleFiltersVisibility() {
+        this.isFiltersVisible = !this.isFiltersVisible;
+        this.render();
+    },
+
+    handleFilterChange(filterName, value) {
+        this.filters[filterName] = value;
+        this.render();
+    },
+    
+    handleSectorFlagChange(sector) {
+        this.sectorFlags[sector] = !this.sectorFlags[sector];
+        this.render();
+    },
+
+    clearFilters() {
+        this.filters = { marca: '', construcao: '', lote: '', setor: '' };
+        this.sectorFlags = {};
+        this.render();
+    },
+
+    handleCriticosMode() {
+        this.isCriticosMode = true;
+        this.clearFilters();
+    },
+
+    handleGeralMode() {
+        this.isCriticosMode = false;
+        this.render();
+    },
+
+    openModal(construcao, semana, setor) {
+        this.modalData = { construcao, semana, setor, allData: this.processedData.detailedData };
+        this.render();
+    },
+
+    closeModal() {
+        this.modalData = null;
+        this.render();
+    },
+
+    // RENDERING LOGIC
+    render() {
+        // Render Loading/Error states
+        this.elements.loadingSpinner.style.display = this.isLoading ? 'block' : 'none';
+        this.elements.errorMessage.style.display = this.error ? 'block' : 'none';
+        if (this.error) {
+            this.elements.errorText.textContent = this.error;
+        }
+
+        if (!this.processedData || this.isLoading || this.error) {
+            this.elements.dataTableContainer.style.display = 'none';
+            this.elements.filterContainer.style.display = 'none';
+            return;
+        }
+        
+        // Toggle visibility of containers
+        this.elements.dataTableContainer.style.display = 'block';
+        this.elements.filterContainer.style.display = this.isFiltersVisible ? 'block' : 'none';
+        this.elements.toggleFiltersBtn.textContent = this.isFiltersVisible ? 'Ocultar Filtros' : 'Filtros';
+
+        // Get filtered data
+        const filteredTableData = this.getFilteredTableData();
+
+        // Render dynamic parts
+        this.renderFilterBar(filteredTableData);
+        this.renderSectorFlags();
+        this.renderTable(filteredTableData);
+        this.renderModal();
+    },
+    
+    getDynamicFilterOptions() {
+        if (!this.processedData) return { marca: [], construcao: [], lote: [], setor: [] };
+        
+        const { detailedData, groupedData } = this.processedData;
+
+        let filteredConstrucoes = new Set();
+        groupedData.forEach((group, construcao) => {
+            if (!this.filters.marca || group.marca === this.filters.marca) {
+                filteredConstrucoes.add(construcao);
+            }
+        });
+
+        let filteredLotes = new Set();
+        detailedData.forEach(item => {
+            const match = (!this.filters.marca || item.marca === this.filters.marca) &&
+                          (!this.filters.construcao || item.construcao === this.filters.construcao);
+            if (match && item.lote) filteredLotes.add(item.lote);
+        });
+
+        let filteredSetores = new Set();
+        groupedData.forEach((group, construcao) => {
+            const match = (!this.filters.marca || group.marca === this.filters.marca) &&
+                          (!this.filters.construcao || construcao === this.filters.construcao);
+            if (match) group.setores.forEach(s => filteredSetores.add(s));
+        });
+
+        if (this.filters.lote && this.filters.construcao) {
+            const setoresForLote = new Set(detailedData
+                .filter(item => item.lote === this.filters.lote && item.construcao === this.filters.construcao)
+                .map(item => item.setor)
+            );
+            filteredSetores = new Set([...filteredSetores].filter(s => setoresForLote.has(s) || s === 'DISPONÍVEL'));
+        }
+        
+        return {
+            marca: [...this.processedData.filterValues.marca].sort(),
+            construcao: [...filteredConstrucoes].sort(),
+            lote: [...filteredLotes].sort(),
+            setor: [...filteredSetores].sort()
+        };
+    },
+
+    getFilteredTableData() {
+        if (!this.processedData) return { rows: [], visibleCount: 0 };
+
+        const { allTableData, detailedData, groupedData } = this.processedData;
+        const CRITICAL_THRESHOLD = 0.3;
+        
+        const rows = allTableData.filter(rowData => {
+            if (this.isCriticosMode) {
+                const group = groupedData.get(rowData.construcao);
+                if (!group) return false;
+                
+                for (const [week, weekData] of group.weeks.entries()) {
+                    if (!this.CRITICAL_WEEKS.includes(week)) continue;
+                    
+                    const saldos = Array.from(weekData.values()).map(d => d.saldo).filter(s => s > 0);
+                    if (saldos.length > 1) {
+                        const max = Math.max(...saldos);
+                        const min = Math.min(...saldos);
+                        if (max > 0 && (max - min) / max > CRITICAL_THRESHOLD) return true;
+                    }
+                }
+                return false;
+            }
+
+            let show = true;
+            if (this.filters.marca && rowData.marca !== this.filters.marca) show = false;
+            if (this.filters.construcao && rowData.construcao !== this.filters.construcao) show = false;
+            if (this.filters.lote) {
+                const hasLote = detailedData.some(item => 
+                    item.construcao === rowData.construcao && 
+                    item.lote === this.filters.lote && 
+                    item.saldo > 0);
+                if (!hasLote) show = false;
+            }
+            if (this.filters.setor && !rowData.setores.has(this.filters.setor)) show = false;
+
+            return show;
+        });
+
+        return { rows, visibleCount: rows.length };
+    },
+
+    renderFilterBar(filteredTableData) {
+        const filterOptions = this.getDynamicFilterOptions();
+        const filterConfigs = [
+            { label: "Marca", name: "marca", options: filterOptions.marca },
+            { label: "Construção", name: "construcao", options: filterOptions.construcao },
+            { label: "Lote", name: "lote", options: filterOptions.lote },
+            { label: "Setor", name: "setor", options: filterOptions.setor },
+        ];
+        
+        this.elements.filterSelects.innerHTML = filterConfigs.map(f => `
+            <div class="flex flex-col gap-1">
+                <label for="${f.name}Filter" class="font-medium text-gray-700 text-xs">${f.label}:</label>
+                <select id="${f.name}Filter" onchange="app.handleFilterChange('${f.name}', this.value)" class="p-1.5 border border-gray-300 rounded-md bg-white text-xs text-gray-700 cursor-pointer focus:outline-none focus:ring-2 focus:ring-blue-500">
+                    <option value="">${f.name === 'lote' ? 'Todos' : 'Todas'}</option>
+                    ${f.options.map(opt => `<option value="${opt}" ${this.filters[f.name] === opt ? 'selected' : ''}>${opt}</option>`).join('')}
+                </select>
+            </div>
+        `).join('');
+
+        this.elements.filterCounts.textContent = `Mostrando ${filteredTableData.visibleCount} de ${this.processedData.allTableData.length} ${this.isCriticosMode ? '(Críticos)' : ''}`;
+    },
+
+    renderSectorFlags() {
+        const sectors = [...this.processedData.filterValues.setor].sort();
+        const sortedSectors = ['DISPONÍVEL', ...sectors.filter(s => s !== 'DISPONÍVEL').sort()];
+        this.elements.sectorFlagsContainer.innerHTML = sortedSectors.map(sector => `
+            <div class="flex items-center gap-1.5">
+                <input type="checkbox" id="flag-${sector}" onchange="app.handleSectorFlagChange('${sector}')" class="w-4 h-4" ${this.sectorFlags[sector] ? 'checked' : ''}>
+                <label for="flag-${sector}" class="font-medium text-gray-700 text-xs cursor-pointer">${sector}</label>
+            </div>
+        `).join('');
+    },
+
+    renderTable(filteredTableData) {
+        const { groupedData, sortedWeeks, currentWeek } = this.processedData;
+        const { rows } = filteredTableData;
+
+        // Render Header
+        let headerHTML = '<tr>';
+        headerHTML += ['Marca', 'Construção'].map(text =>
+            `<th class="bg-gray-600 text-white p-3 text-left font-semibold uppercase tracking-wider border-b-2 border-gray-500 ${text === 'Construção' ? 'w-64 min-w-[250px]' : ''}">${text}</th>`
+        ).join('');
+
+        headerHTML += sortedWeeks.map(week => {
+            const weekNum = parseInt(week);
+            const currentNum = parseInt(currentWeek);
+            let weekClass = '';
+            if (weekNum === currentNum) weekClass = 'bg-red-700 font-bold';
+            else if (weekNum < currentNum) weekClass = 'bg-red-700';
+
+            const isHidden = this.isCriticosMode && !this.CRITICAL_WEEKS.includes(week);
+            return `<th class="bg-gray-600 text-white p-3 text-left font-semibold uppercase tracking-wider border-b-2 border-gray-500 w-44 min-w-[180px] ${weekClass} ${isHidden ? 'hidden' : ''}">${week}</th>`;
+        }).join('');
+        headerHTML += '</tr>';
+        this.elements.dataTableHead.innerHTML = headerHTML;
+
+        // Render Body
+        let bodyHTML = '';
+        rows.forEach(({ construcao, marca }) => {
+            bodyHTML += `<tr class="hover:bg-gray-100 even:bg-slate-50">`;
+            bodyHTML += `<td class="p-3 text-gray-700 whitespace-nowrap">${marca || '-'}</td>`;
+            bodyHTML += `<td class="p-3 text-gray-700 whitespace-nowrap w-64 min-w-[250px] ${this.isCriticosMode ? 'w-[178px]' : ''}">${construcao}</td>`;
+
+            sortedWeeks.forEach(week => {
+                const weekData = groupedData.get(construcao)?.weeks.get(week);
+                const isHidden = this.isCriticosMode && !this.CRITICAL_WEEKS.includes(week);
+                bodyHTML += `<td class="p-1 text-gray-700 align-top w-44 min-w-[180px] ${isHidden ? 'hidden' : ''}">${this.renderWeekCell(weekData, week, construcao)}</td>`;
+            });
+
+            bodyHTML += `</tr>`;
+        });
+        this.elements.dataTableBody.innerHTML = bodyHTML;
+    },
+
+    renderWeekCell(weekData, week, construcao) {
+        if (!weekData || weekData.size === 0) {
+            return '<div class="text-center text-gray-400">-</div>';
+        }
+
+        const { currentWeek } = this.processedData;
+        const isCurrentOrPastWeek = parseInt(week) <= parseInt(currentWeek);
+
+        const producaoSetores = Array.from(weekData.entries())
+            .filter(([setor, data]) => data.saldo > 0 && ['borracha', 'eva injetado', 'prensa eva', 'conf'].some(term => setor.toLowerCase().includes(term)))
+            .map(([setor, data]) => ({ setor, saldo: data.saldo }))
+            .sort((a,b) => b.saldo - a.saldo);
+        
+        const uniqueSaldos = [...new Set(producaoSetores.map(p => p.saldo))];
+        const hasOnlyOneProducaoSetor = producaoSetores.length === 1;
+        const hasTwoProducaoSetores = producaoSetores.length === 2;
+        
+        let hasAddedDpre = false;
+        let hasAddedDexp = false;
+
+        const getSaldoColorClass = (setor, saldo) => {
+            if (setor === 'DISPONÍVEL' || setor.toLowerCase().includes('pré')) {
+                return 'bg-gray-700 text-white';
+            }
+            if (this.filters.setor && this.filters.setor === setor) {
+                 return 'bg-gray-300 text-gray-800';
+            }
+            const prodSetorInfo = producaoSetores.find(p => p.setor === setor);
+            if (!prodSetorInfo) return 'bg-gray-200 text-gray-600';
+            if (hasOnlyOneProducaoSetor && isCurrentOrPastWeek) return 'bg-red-100 text-red-700';
+            if (hasTwoProducaoSetores) {
+                const [maior] = producaoSetores;
+                if (isCurrentOrPastWeek) {
+                    return saldo === maior.saldo ? 'bg-red-100 text-red-700' : 'bg-orange-100 text-orange-700';
+                }
+                return saldo === maior.saldo ? 'bg-yellow-100 text-yellow-700' : 'bg-green-100 text-green-700';
+            }
+            const position = uniqueSaldos.indexOf(saldo);
+            if (uniqueSaldos.length === 1) return 'bg-red-100 text-red-700';
+            if (uniqueSaldos.length === 2) return position === 0 ? 'bg-red-100 text-red-700' : 'bg-orange-100 text-orange-700';
+            return position === 0 ? 'bg-red-100 text-red-700' : position === 1 ? 'bg-orange-100 text-orange-700' : 'bg-green-100 text-green-700';
+        };
+
+        const getSetorAbrev = (setor) => {
+            if (setor.toLowerCase().includes('borracha')) return 'BOR';
+            if (setor.toLowerCase().includes('eva injetado')) return 'INJ';
+            if (setor.toLowerCase().includes('prensa eva') || setor.toLowerCase().includes('conf')) return 'CONF';
+            if (setor === 'DISPONÍVEL') return 'DISP';
+            if (setor.toLowerCase().includes('pré')) return 'PRÉ';
+            return setor;
+        }
+
+        let cellHTML = '<div class="flex flex-col items-start p-1">';
+        Array.from(weekData.entries()).forEach(([setor, data]) => {
+            let elements = '';
+            if (data.saldo > 0) {
+                const colorClass = getSaldoColorClass(setor, data.saldo);
+                const setorAbrev = getSetorAbrev(setor);
+                elements += `<span class="cursor-pointer transition-opacity inline-block px-1.5 py-0.5 rounded-md m-px font-bold hover:opacity-80 ${colorClass}" onclick="app.openModal('${construcao}', '${week}', '${setor}')">${setorAbrev}: ${data.saldo.toLocaleString('pt-BR')}</span>`;
+            }
+            if (data.producao > 0 && this.sectorFlags[setor]) {
+                 elements += `<span class="text-xs text-gray-600 pl-1">P: ${data.producao.toLocaleString('pt-BR')}</span>`;
+            }
+            if (data.dpre > 0 && !hasAddedDpre) {
+                hasAddedDpre = true;
+                elements += `<span class="bg-blue-500 text-white font-bold px-1.5 py-0.5 rounded-md m-px text-xs">D.PRE: ${data.dpre.toLocaleString('pt-BR')}</span>`;
+            }
+            if (data.dexp > 0 && !hasAddedDexp) {
+                hasAddedDexp = true;
+                elements += `<span class="bg-blue-900 text-white font-bold px-1.5 py-0.5 rounded-md m-px text-xs">D.EXP: ${data.dexp.toLocaleString('pt-BR')}</span>`;
+            }
+            if(elements) {
+                cellHTML += `<div key="${setor}">${elements}</div>`;
+            }
+        });
+        cellHTML += '</div>';
+        return cellHTML;
+    },
+
+    renderModal() {
+        if (!this.modalData) {
+            this.elements.detailsModal.classList.remove('visible');
+            return;
+        }
+        
+        const { construcao, semana } = this.modalData;
+        this.elements.modalTitle.textContent = `Detalhes do Saldo: ${construcao} (Semana ${semana})`;
+        
+        const content = this.processModalData();
+        const { summary, table } = content;
+
+        let modalHTML = '';
+        if (summary.totalRecords === 0) {
+            modalHTML = `<div class="text-center p-8 bg-yellow-100 border border-yellow-400 text-yellow-800 rounded-md">Nenhum dado encontrado para esta seleção (excluindo Pré-Setores).</div>`;
+        } else {
+            const summaryItem = (label, value, className = '') => `<div class="text-center"><div class="text-xs text-gray-500 font-medium mb-1">${label}</div><div class="text-base font-semibold text-gray-700 ${className}">${typeof value === 'number' ? value.toLocaleString('pt-BR') : value}</div></div>`;
+            modalHTML += `<div class="bg-slate-50 border border-slate-200 rounded-md p-3 mb-4"><div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-4">
+                ${summaryItem("Total de Registros", summary.totalRecords)}
+                ${summaryItem("Total Saldo", summary.totalSaldo)}
+                ${summaryItem("Total Produção", summary.totalProducao)}
+                ${summaryItem("D.PRE", summary.totalDpre)}
+                ${summaryItem("D.EXP", summary.totalDexp)}
+                ${summaryItem("Pares em Vermelho", summary.totalVermelho, "text-red-600 font-bold")}
+            </div></div>`;
+
+            modalHTML += `<div class="overflow-x-auto"><table class="w-full text-xs text-center border-collapse"><thead><tr>
+                ${table.headers.map(h => `<th class="p-2 bg-slate-100 text-gray-700 font-semibold border-b border-slate-200 whitespace-nowrap">${h}</th>`).join('')}
+            </tr></thead><tbody>
+                ${table.rows.map(row => `<tr class="hover:bg-slate-50 border-b border-slate-200">
+                    ${row.cells.map(cell => `<td class="p-2 ${cell.className}">${cell.value}</td>`).join('')}
+                </tr>`).join('')}
+            </tbody></table></div>`;
+        }
+
+        this.elements.modalContent.innerHTML = modalHTML;
+        this.elements.detailsModal.classList.add('visible');
+    },
+    
+    processModalData() {
+        const { construcao, semana, allData } = this.modalData;
+        
+        const relevantData = allData.filter(item => 
+            item.construcao === construcao && 
+            item.semana === semana && 
+            item.saldo > 0 &&
+            !item.setor.toLowerCase().includes('pré')
+        );
+
+        if (relevantData.length === 0) {
+            return {
+                summary: { totalRecords: 0, totalSaldo: 0, totalProducao: 0, totalDpre: 0, totalDexp: 0, totalVermelho: 0 },
+                table: { headers: [], rows: [] }
+            };
+        }
+        
+        const loteTamanhoSaldosMap = new Map();
+        relevantData.forEach(item => {
+            const isProd = ['borracha', 'eva injetado', 'prensa eva', 'conf'].some(term => item.setor.toLowerCase().includes(term));
+            if (isProd && item.saldo > 0) {
+                const key = `${item.lote}|${item.tamanho}`;
+                if (!loteTamanhoSaldosMap.has(key)) {
+                    loteTamanhoSaldosMap.set(key, []);
+                }
+                loteTamanhoSaldosMap.get(key).push({ setor: item.setor, saldo: item.saldo });
+            }
+        });
+        
+        const cellColorMap = new Map();
+        loteTamanhoSaldosMap.forEach((saldosList, key) => {
+            const [lote, tamanho] = key.split('|');
+            if (saldosList.length > 1) {
+                saldosList.sort((a, b) => b.saldo - a.saldo);
+                const maxEntry = saldosList[0];
+                if (maxEntry.saldo > 0) {
+                    cellColorMap.set(`${lote}|${maxEntry.setor}|${tamanho}`, 'bg-red-100 text-red-700');
+                    for (let i = 1; i < saldosList.length; i++) {
+                        const entry = saldosList[i];
+                        const percentageDiff = ((maxEntry.saldo - entry.saldo) / maxEntry.saldo) * 100;
+                        const otherColor = percentageDiff > 50 ? 'bg-yellow-100 text-yellow-700' : 'bg-orange-100 text-orange-700';
+                        cellColorMap.set(`${lote}|${entry.setor}|${tamanho}`, otherColor);
+                    }
+                }
+            } else if (saldosList.length === 1) {
+                 const entry = saldosList[0];
+                 if (entry.saldo > 0) {
+                    cellColorMap.set(`${lote}|${entry.setor}|${tamanho}`, 'bg-red-500 text-white');
+                 }
+            }
+        });
+
+        const groupedByKey = new Map();
+        relevantData.forEach(item => {
+            const key = `${item.marca}|${item.setor}|${item.cliente}|${item.lote}`;
+            if (!groupedByKey.has(key)) {
+                groupedByKey.set(key, {
+                    marca: item.marca, setor: item.setor, cliente: item.cliente, lote: item.lote,
+                    tamanhos: new Map()
+                });
+            }
+            const group = groupedByKey.get(key);
+            if (!group.tamanhos.has(item.tamanho)) {
+                group.tamanhos.set(item.tamanho, { saldo: 0, dpre: 0, dexp: 0 });
+            }
+            const t = group.tamanhos.get(item.tamanho);
+            t.saldo += item.saldo;
+            t.dpre += item.dpre;
+            t.dexp += item.dexp;
+        });
+
+        const uniqueTamanhos = [...new Set(relevantData.map(i => i.tamanho))].sort((a, b) => (parseFloat(a.replace(/[^0-9.]/g, '')) || 0) - (parseFloat(b.replace(/[^0-9.]/g, '')) || 0));
+        
+        let totalSaldo = 0, totalProducao = 0, totalDpre = 0, totalDexp = 0, totalVermelho = 0;
+        relevantData.forEach(i => {
+            totalSaldo += i.saldo;
+            totalProducao += (i.setor === 'DISPONÍVEL' ? i.disponivel : i.producao);
+            totalDpre += i.dpre;
+            totalDexp += i.dexp;
+            
+            const colorKey = `${i.lote}|${i.setor}|${i.tamanho}`;
+            const specificColorClass = cellColorMap.get(colorKey);
+            if (specificColorClass?.includes('bg-red')) {
+                 totalVermelho += i.saldo;
+            }
+        });
+
+        const headers = ['Marca', 'Setor', 'Cliente', 'Lote', ...uniqueTamanhos, 'D.PRE', 'D.EXP'];
+        const sortedGroupedData = Array.from(groupedByKey.values()).sort((a, b) => {
+            const loteCompare = (a.lote || '').localeCompare(b.lote || '');
+            if (loteCompare !== 0) return loteCompare;
+            const setorCompare = (a.setor || '').localeCompare(b.setor || '');
+            if (setorCompare !== 0) return setorCompare;
+            return (a.marca || '').localeCompare(b.marca || '');
+        });
+
+        const rows = sortedGroupedData.map((group) => {
+            const cells = [
+                { value: group.marca || '-', className: '' }, { value: group.setor, className: '' },
+                { value: group.cliente || '-', className: '' }, { value: group.lote || '-', className: '' }
+            ];
+            uniqueTamanhos.forEach(tamanho => {
+                const saldo = group.tamanhos.get(tamanho)?.saldo || 0;
+                let className = 'font-bold';
+                if (saldo > 0) {
+                    const colorKey = `${group.lote}|${group.setor}|${tamanho}`;
+                    const specificColor = cellColorMap.get(colorKey);
+                    if (specificColor) {
+                        className += ` ${specificColor}`;
+                    }
+                }
+                cells.push({ value: saldo > 0 ? saldo.toLocaleString('pt-BR') : '-', className });
+            });
+            const dpreSum = Array.from(group.tamanhos.values()).reduce((sum, t) => sum + t.dpre, 0);
+            const dexpSum = Array.from(group.tamanhos.values()).reduce((sum, t) => sum + t.dexp, 0);
+            cells.push({ value: dpreSum > 0 ? dpreSum.toLocaleString('pt-BR') : '-', className: 'font-bold text-white bg-blue-500' });
+            cells.push({ value: dexpSum > 0 ? dexpSum.toLocaleString('pt-BR') : '-', className: 'font-bold text-white bg-blue-900' });
+            return { cells };
+        });
+
+        return {
+            summary: { totalRecords: relevantData.length, totalSaldo, totalProducao, totalDpre, totalDexp, totalVermelho },
+            table: { headers, rows }
+        };
+    }
+};
+
+// Start the application
+app.init();
+
+// Make app global for inline event handlers
+window.app = app;
+</script>
+
+</body>
+</html>
